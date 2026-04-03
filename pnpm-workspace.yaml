@@ -1,0 +1,8 @@
+packages:
+  - 'packages/*'
+allowBuilds:
+  '@swc/core': false
+  better-sqlite3: false
+  canvas: false
+  esbuild: false
+  tesseract.js: false

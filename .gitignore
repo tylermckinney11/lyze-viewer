@@ -1,0 +1,50 @@
+# Dependencies
+node_modules/
+package-lock.json
+yarn.lock
+
+# Build outputs
+dist/
+build/
+*.tsbuildinfo
+
+# Environment — copy .env.example to .env.local to configure
+.env
+.env.local
+.env.*.local
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# Database (generated at runtime)
+*.db
+*.sqlite
+*.sqlite3
+packages/backend/data/
+
+# OCR text cache (generated at runtime by tesseract.js)
+.text-cache/
+
+# Internal development notes
+DEPLOYMENT_STATUS.md
+TASK_COMPLETION.md
+WHITE_SCREEN_FIX.md
+lyze-viewer.md
+
+# User documents — place your own files here, they are not tracked
+Docs/*
+!Docs/.gitkeep
+
+# Uploads (runtime)
+uploads/
+temp/

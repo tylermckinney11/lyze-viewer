@@ -4,6 +4,7 @@ import { createCanvas } from 'canvas';
 import { createHash } from 'crypto';
 import { join, resolve } from 'path';
 import Tesseract from 'tesseract.js';
+import * as XLSX from 'xlsx';
 
 const require = createRequire(import.meta.url);
 const pdfjs = require('../../../../node_modules/pdfjs-dist/legacy/build/pdf.js');
@@ -35,6 +36,35 @@ export const extractDocumentText = async (fullPath: string): Promise<ExtractedDo
       pageCount: 1,
       usedOcr: false,
     };
+  }
+
+  if (lower.endsWith('.csv')) {
+    const text = await fs.readFile(fullPath, 'utf-8');
+    return { content: text, pageCount: 1, usedOcr: false };
+  }
+
+  if (lower.endsWith('.xls') || lower.endsWith('.xlsx')) {
+    const buffer = await fs.readFile(fullPath);
+    const workbook = XLSX.read(buffer, { type: 'buffer' });
+    const parts: string[] = [];
+    for (const sheetName of workbook.SheetNames) {
+      const sheet = workbook.Sheets[sheetName];
+      const csv = XLSX.utils.sheet_to_csv(sheet);
+      parts.push(`[Sheet: ${sheetName}]\n${csv}`);
+    }
+    return { content: parts.join('\n\n'), pageCount: workbook.SheetNames.length, usedOcr: false };
+  }
+
+  if (lower.endsWith('.png') || lower.endsWith('.jpg') || lower.endsWith('.jpeg')) {
+    const imageBuffer = await fs.readFile(fullPath);
+    const worker = await Tesseract.createWorker('eng');
+    try {
+      const result = await worker.recognize(imageBuffer);
+      const text = result.data.text.replace(/\s+/g, ' ').trim();
+      return { content: text, pageCount: 1, usedOcr: true };
+    } finally {
+      await worker.terminate();
+    }
   }
 
   if (!lower.endsWith('.pdf')) {

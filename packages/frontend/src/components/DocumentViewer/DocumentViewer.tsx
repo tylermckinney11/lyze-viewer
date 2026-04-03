@@ -148,11 +148,17 @@ export const DocumentViewer = () => {
     }
   };
 
+  const isTextPreviewable = (filePath: string) =>
+    filePath.toLowerCase().endsWith('.txt') || filePath.toLowerCase().endsWith('.csv');
+
+  const isImageFile = (filePath: string) =>
+    ['.png', '.jpg', '.jpeg'].some(ext => filePath.toLowerCase().endsWith(ext));
+
   const handlePickFile = (filePath: string) => {
     setActiveFilePath(filePath);
     setActivePage(1);
     setActiveTextContent(null);
-    if (filePath.toLowerCase().endsWith('.txt')) {
+    if (isTextPreviewable(filePath)) {
       fetchTextPreview(filePath);
     }
   };
@@ -173,7 +179,7 @@ export const DocumentViewer = () => {
   const activeFile = loadedFiles.find((file) => file.path === activeFilePath) ?? loadedFiles[0];
 
   useEffect(() => {
-    if (activeFile && activeFile.path.toLowerCase().endsWith('.txt')) {
+    if (activeFile && isTextPreviewable(activeFile.path)) {
       fetchTextPreview(activeFile.path);
     }
   }, [activeFilePath, loadedFiles]);
@@ -273,47 +279,64 @@ export const DocumentViewer = () => {
   };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const selected = e.target.files?.[0];
-    if (!selected) return;
+    const selected = Array.from(e.target.files ?? []);
+    if (selected.length === 0) return;
 
-    // Read into memory BEFORE the fetch so Chrome doesn't hold an OS file handle
-    // during the request (prevents net::ERR_UPLOAD_FILE_CHANGED in WSL2 / dev mode).
-    let buffer: ArrayBuffer;
-    try {
-      buffer = await selected.arrayBuffer();
-    } catch {
-      setUploadStatus('⚠️ Could not read the selected file.');
-      if (fileInputRef.current) fileInputRef.current.value = '';
-      return;
-    }
-
-    // Release the file handle immediately — safe now that we have the bytes.
+    // Release the input handle before any async work.
     if (fileInputRef.current) fileInputRef.current.value = '';
 
     setUploading(true);
     setUploadStatus(null);
 
-    const blob = new Blob([buffer], { type: selected.type || 'application/octet-stream' });
-    const formData = new FormData();
-    formData.append('file', blob, selected.name);
+    // Read all files into memory first to avoid OS handle issues in WSL2 / dev mode.
+    const readResults = await Promise.all(
+      selected.map(async (file) => {
+        try {
+          const buffer = await file.arrayBuffer();
+          return { file, buffer, readError: null };
+        } catch {
+          return { file, buffer: null as ArrayBuffer | null, readError: true };
+        }
+      })
+    );
 
-    try {
-      const res = await fetch('http://localhost:3232/api/documents/upload', {
-        method: 'POST',
-        body: formData,
+    const uploadResults = await Promise.all(
+      readResults.map(async ({ file, buffer, readError }) => {
+        if (readError || !buffer) return { success: false, fileName: file.name, path: null };
+        const blob = new Blob([buffer], { type: file.type || 'application/octet-stream' });
+        const formData = new FormData();
+        formData.append('file', blob, file.name);
+        try {
+          const res = await fetch('http://localhost:3232/api/documents/upload', {
+            method: 'POST',
+            body: formData,
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'Upload failed');
+          return { success: true, fileName: data.fileName as string, path: data.path as string };
+        } catch {
+          return { success: false, fileName: file.name, path: null };
+        }
+      })
+    );
+
+    const succeeded = uploadResults.filter((r) => r.success && r.path);
+    const failed = uploadResults.filter((r) => !r.success);
+
+    if (succeeded.length > 0) {
+      const newFiles = succeeded.map((r) => ({ name: r.fileName, path: r.path! }));
+      setLoadedFiles((prev) => {
+        const existingPaths = new Set(prev.map((f) => f.path));
+        return [...prev, ...newFiles.filter((f) => !existingPaths.has(f.path))];
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Upload failed');
-      setUploadStatus(`✓ Uploaded: ${data.fileName}`);
-      if (data.path) {
-        setLoadedFiles([{ name: data.fileName, path: data.path }]);
-        setActiveFilePath(data.path);
-      }
-    } catch (err) {
-      setUploadStatus(`⚠️ ${err instanceof Error ? err.message : 'Upload failed'}`);
-    } finally {
-      setUploading(false);
+      setActiveFilePath(newFiles[0].path);
+      const statusMsg = `✓ Uploaded ${succeeded.length} file(s): ${succeeded.map((r) => r.fileName).join(', ')}`;
+      setUploadStatus(failed.length > 0 ? `${statusMsg} | ⚠️ Failed: ${failed.map((r) => r.fileName).join(', ')}` : statusMsg);
+    } else {
+      setUploadStatus(`⚠️ Upload failed: ${failed.map((r) => r.fileName).join(', ')}`);
     }
+
+    setUploading(false);
   };
 
   return (
@@ -344,7 +367,8 @@ export const DocumentViewer = () => {
           <input
             ref={fileInputRef}
             type="file"
-            accept=".pdf,.txt,.doc,.docx"
+            accept=".pdf,.txt,.doc,.docx,.png,.jpg,.jpeg,.csv,.xls,.xlsx"
+            multiple
             className="hidden"
             onChange={handleFileChange}
           />
@@ -541,12 +565,22 @@ Example: Machine: 2006 SK250LC excavator"
                       </Document>
                     </div>
                   )}
-                  {activeFile && activeFile.path.toLowerCase().endsWith('.txt') && (
+                  {activeFile && isTextPreviewable(activeFile.path) && (
                     <pre className="p-3 text-xs whitespace-pre-wrap text-gray-800 dark:text-gray-100">{activeTextContent ?? 'Loading text preview...'}</pre>
                   )}
-                  {activeFile && !activeFile.path.toLowerCase().endsWith('.pdf') && !activeFile.path.toLowerCase().endsWith('.txt') && (
-                    <div className="p-4 text-sm text-gray-600 dark:text-gray-300">
-                      Preview not available for this file type yet: {activeFile.name}
+                  {activeFile && isImageFile(activeFile.path) && (
+                    <div className="flex items-center justify-center p-4">
+                      <img
+                        src={`http://localhost:3232/api/files/raw?path=${encodeURIComponent(activeFile.path)}`}
+                        alt={activeFile.name}
+                        className="max-w-full max-h-full object-contain"
+                        style={{ imageRendering: 'auto' }}
+                      />
+                    </div>
+                  )}
+                  {activeFile && !activeFile.path.toLowerCase().endsWith('.pdf') && !isTextPreviewable(activeFile.path) && !isImageFile(activeFile.path) && (
+                    <div className="p-4 text-sm text-gray-400">
+                      No visual preview for <strong className="text-gray-200">{activeFile.name}</strong> — file is loaded for analysis and search.
                     </div>
                   )}
                 </div>
@@ -557,7 +591,7 @@ Example: Machine: 2006 SK250LC excavator"
               <div className="text-center text-gray-500 dark:text-gray-400">
                 <p className="text-lg mb-2">📄 Document Viewer</p>
                 <p className="text-sm mb-2">Upload a PDF or select from directory</p>
-                <p className="text-xs text-gray-400 dark:text-gray-500">Supports PDF, TXT, DOC files</p>
+                <p className="text-xs text-gray-400 dark:text-gray-500">Supports PDF, TXT, DOC, PNG, JPG, CSV, XLS, XLSX</p>
               </div>
             </div>
           )}

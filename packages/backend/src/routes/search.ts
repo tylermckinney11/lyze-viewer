@@ -74,21 +74,11 @@ router.post('/initialize', (req: Request, res: Response) => {
         }
       }
 
-      const prompt = [
-        'You are creating an initial technical index of maintenance manuals.',
-        'Summarize key systems, components, procedures, warnings, and troubleshooting topics.',
-        'Keep it concise and structured for later QA retrieval.',
-        contextPrompt ? `User context:\n${contextPrompt}` : '',
-        'Documents:',
-        ...documents.map((d, idx) => `\\n[Doc ${idx + 1}] ${d.name}\\n${d.content.slice(0, 15000)}`),
-      ].join('\n');
-
-      const summary = documents.length > 0 ? await generateWithOllama(model, prompt) : '';
-
+      // Save documents immediately — search works as soon as text is extracted.
       setAnalysisState({
         model,
         contextPrompt,
-        summary,
+        summary: '',
         documents,
         initializedAt: new Date().toISOString(),
       });
@@ -100,6 +90,21 @@ router.post('/initialize', (req: Request, res: Response) => {
         skipped,
         message: `Initialized analysis with ${documents.length} parsed file(s)`,
       });
+
+      // Generate summary in background (non-blocking — used only to enrich chat context).
+      if (documents.length > 0) {
+        const bgPrompt = [
+          'Create a concise technical index of the following documents.',
+          'List key systems, topics, and procedures. Be brief.',
+          contextPrompt ? `Context:\n${contextPrompt}` : '',
+          'Documents:',
+          ...documents.map((d, idx) => `[Doc ${idx + 1}] ${d.name}\n${d.content.slice(0, 3000)}`),
+        ].filter(Boolean).join('\n');
+
+        generateWithOllama(model, bgPrompt, undefined, 90_000)
+          .then((summary) => setAnalysisState({ summary }))
+          .catch(() => { /* summary is optional — chat works without it */ });
+      }
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Initialization failed';
       res.status(500).json({ error: message });

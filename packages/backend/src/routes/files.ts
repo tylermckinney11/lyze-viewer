@@ -71,7 +71,7 @@ router.get('/list', async (req, res): Promise<void> => {
           : join(basePath, entry.name);
         
         // Only include supported file types and directories
-        const supportedExts = ['.pdf', '.txt', '.doc', '.docx', '.png', '.jpg', '.jpeg'];
+        const supportedExts = ['.pdf', '.txt', '.doc', '.docx', '.png', '.jpg', '.jpeg', '.csv', '.xls', '.xlsx'];
         if (entry.isDirectory() || supportedExts.some(ext => entry.name.toLowerCase().endsWith(ext))) {
           files.push({
             name: entry.name,

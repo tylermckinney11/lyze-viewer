@@ -25,6 +25,8 @@ Then open **http://localhost:5173** in your browser.
 | Text | `.txt` | Plain text documents |
 | Word | `.doc`, `.docx` | Microsoft Word documents |
 
+Files are uploaded to project root\Docs\uploads
+
 ## Features (MVP)
 
 1. **Chat Analysis** - Full AI analysis of uploaded documents via Ollama

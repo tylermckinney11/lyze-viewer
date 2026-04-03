@@ -24,12 +24,12 @@ const storage = multer.diskStorage({
 const upload = multer({
   storage,
   fileFilter: (_req, file, cb) => {
-    const allowed = ['.pdf', '.txt', '.doc', '.docx'];
+    const allowed = ['.pdf', '.txt', '.doc', '.docx', '.png', '.jpg', '.jpeg', '.csv', '.xls', '.xlsx'];
     const ext = '.' + file.originalname.split('.').pop()?.toLowerCase();
     if (allowed.includes(ext)) {
       cb(null, true);
     } else {
-      cb(new Error('Only PDF, TXT, DOC, DOCX files are allowed'));
+      cb(new Error('Only PDF, TXT, DOC, DOCX, PNG, JPG, CSV, XLS, XLSX files are allowed'));
     }
   },
   limits: { fileSize: 50 * 1024 * 1024 }, // 50MB
